@@ -18,6 +18,7 @@
   });
 
   overlay.appendChild(toggleBtn);
+
   const pressed = {};
 
   function send(type, key) {
@@ -97,4 +98,49 @@
   actions.appendChild(actionGroup4);
 
   overlay.appendChild(actions);
+
+  // ====== Keyboard input (laptop/desktop) ======
+  const KB_MAP = {
+    ArrowUp: 'ArrowUp',
+    ArrowDown: 'ArrowDown',
+    ArrowLeft: 'ArrowLeft',
+    ArrowRight: 'ArrowRight',
+    KeyA: 'a',
+    KeyS: 's',
+    KeyD: 'd',
+    KeyQ: 'q',
+    KeyW: 'w',
+    KeyZ: 'z',
+    KeyX: 'x',
+    ShiftLeft: 'Shift',
+    ShiftRight: 'Shift',
+    Enter: 'Enter',
+    Escape: 'Escape',
+  };
+  const heldKeys = {};
+
+  document.addEventListener('keydown', (e) => {
+    const key = KB_MAP[e.code];
+    if (!key) return;
+    if (heldKeys[e.code]) return;
+    heldKeys[e.code] = true;
+    send('keydown', key);
+  });
+
+  document.addEventListener('keyup', (e) => {
+    const key = KB_MAP[e.code];
+    if (!key) return;
+    heldKeys[e.code] = false;
+    send('keyup', key);
+  });
+
+  document.addEventListener('blur', () => {
+    for (const code of Object.keys(heldKeys)) {
+      if (heldKeys[code]) {
+        heldKeys[code] = false;
+        const key = KB_MAP[code];
+        if (key) send('keyup', key);
+      }
+    }
+  });
 })();

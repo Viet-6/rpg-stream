@@ -6,10 +6,11 @@ const config = {
   port: parseInt(process.env.PORT, 10) || 3000,
   host: process.env.HOST || '0.0.0.0',
   video: {
-    width: parseInt(process.env.VIDEO_WIDTH, 10) || 640,
-    height: parseInt(process.env.VIDEO_HEIGHT, 10) || 640,
-    fps: parseInt(process.env.VIDEO_FPS, 10) || 60,
-    quality: parseInt(process.env.VIDEO_QUALITY, 10) || 1,
+    width: parseInt(process.env.VIDEO_WIDTH, 10) || 800,
+    height: parseInt(process.env.VIDEO_HEIGHT, 10) || 600,
+    fps: parseInt(process.env.VIDEO_FPS, 10) || 10,
+    quality: parseInt(process.env.VIDEO_QUALITY, 10) || 2,
+    codec: process.env.VIDEO_CODEC || 'auto',
   },
   ffmpeg: null,
   input: null,
@@ -18,27 +19,17 @@ const config = {
 const v = config.video;
 
 config.capture = {
-  mode: process.env.CAPTURE_MODE || 'region',
+  mode: process.env.CAPTURE_MODE || 'fullscreen',
   windowTitle: process.env.CAPTURE_WINDOW || '',
   x: parseInt(process.env.CAPTURE_X, 10) || 0,
   y: parseInt(process.env.CAPTURE_Y, 10) || 0,
-  width: parseInt(process.env.CAPTURE_WIDTH, 10) || 640,
-  height: parseInt(process.env.CAPTURE_HEIGHT, 10) || 640,
+  width: parseInt(process.env.CAPTURE_WIDTH, 10) || 800,
+  height: parseInt(process.env.CAPTURE_HEIGHT, 10) || 600,
 };
 
 if (platform === 'linux') {
   config.ffmpeg = {
     cmd: 'ffmpeg',
-    args: [
-      '-f', 'x11grab',
-      '-r', String(v.fps),
-      '-i', process.env.DISPLAY || ':0.0',
-      '-vf', `scale=${v.width}:${v.height}`,
-      '-c:v', 'mjpeg',
-      '-q:v', String(v.quality),
-      '-f', 'image2pipe',
-      'pipe:1',
-    ],
   };
   config.input = {
     cmd: 'xdotool',
@@ -65,16 +56,6 @@ if (platform === 'linux') {
 } else if (platform === 'win32') {
   config.ffmpeg = {
     cmd: 'ffmpeg',
-    args: [
-      '-f', 'gdigrab',
-      '-r', String(v.fps),
-      '-i', 'desktop',
-      '-vf', `scale=${v.width}:${v.height}`,
-      '-c:v', 'mjpeg',
-      '-q:v', String(v.quality),
-      '-f', 'image2pipe',
-      'pipe:1',
-    ],
   };
   config.input = {
     cmd: 'powershell',

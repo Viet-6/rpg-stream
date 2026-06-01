@@ -2,47 +2,60 @@ const express = require('express');
 const http = require('http');
 const { WebSocketServer } = require('ws');
 const path = require('path');
-const { execFile } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const config = require('./config');
 const { Broadcaster } = require('./src/broadcaster');
-const { setupSignaling, broadcastFrame } = require('./src/signaling');
+const { setupSignaling } = require('./src/signaling');
 const { createInputHandler } = require('./src/input');
 
-execFile(config.ffmpeg.cmd, ['-version'], (err) => {
-  if (err) {
-    console.error(`[server] ERROR: ${config.ffmpeg.cmd} not found.`);
-    process.exit(1);
+try {
+  execFileSync(config.ffmpeg.cmd, ['-version'], { stdio: 'ignore' });
+} catch {
+  console.error(`[server] ERROR: ${config.ffmpeg.cmd} not found on PATH.`);
+  process.exit(1);
+}
+
+if (config.video.codec === 'h264' || config.video.codec === 'auto') {
+  try {
+    const encoders = execFileSync(config.ffmpeg.cmd, ['-encoders'], { encoding: 'utf8', timeout: 3000 });
+    if (!encoders.includes('libx264')) {
+      if (config.video.codec === 'h264') {
+        console.warn('[server] libx264 not available (VIDEO_CODEC=h264 forced). Install x264: apt install libx264-dev or ffmpeg with --enable-libx264');
+      } else {
+        console.log('[server] libx264 not available — will use MJPEG only');
+      }
+    } else {
+      console.log('[server] libx264 available — H.264 encoding supported');
+    }
+  } catch {
+    console.log('[server] Could not check encoders — will probe at stream start');
   }
-});
+}
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server });
+server.on('connection', (socket) => socket.setNoDelay(true));
+
+const wss = new WebSocketServer({ server, perMessageDeflate: false });
 
 const broadcaster = new Broadcaster(config);
-const inputHandler = createInputHandler(config);
+const { sendKey, close: closeInput } = createInputHandler(config);
 
-setupSignaling(wss, inputHandler);
-
-broadcaster.on('frame', (frame) => {
-  broadcastFrame(frame);
-});
-
-broadcaster.start();
+setupSignaling(wss, sendKey, broadcaster);
 
 server.listen(config.port, config.host, () => {
   console.log(`[server] http://${config.host}:${config.port}`);
 });
 
-process.on('SIGINT', () => {
+function shutdown() {
+  console.log('[server] Shutting down...');
   broadcaster.stop();
+  closeInput();
   server.close(() => process.exit(0));
-});
+}
 
-process.on('SIGTERM', () => {
-  broadcaster.stop();
-  server.close(() => process.exit(0));
-});
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

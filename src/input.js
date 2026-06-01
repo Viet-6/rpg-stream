@@ -10,16 +10,15 @@ function createInputHandler(config) {
   let proc = null;
 
   function ensureProc() {
-    if (isXdotool) {
-      if (proc && proc.stdin.writable && proc.exitCode === null) return;
-      proc = spawn(cmd, ['-']);
-      proc.stderr.on('data', () => {});
-      proc.on('error', (err) => {
-        console.error('[input] xdotool error:', err.message);
-        proc = null;
-      });
-      proc.on('exit', () => { proc = null; });
-    }
+    if (!isXdotool) return;
+    if (proc && proc.stdin.writable && proc.exitCode === null) return;
+    proc = spawn(cmd, ['-']);
+    proc.stderr.on('data', () => {});
+    proc.on('error', (err) => {
+      console.error('[input] xdotool error:', err.message);
+      proc = null;
+    });
+    proc.on('exit', () => { proc = null; });
   }
 
   function sendKey(type, key) {
@@ -40,13 +39,27 @@ function createInputHandler(config) {
 
     if (isXdotool) {
       ensureProc();
-      try { proc.stdin.write(cmdStr + '\n'); } catch (e) {}
+      if (proc && proc.stdin.writable) {
+        try { proc.stdin.write(cmdStr + '\n'); } catch (e) {
+          console.error('[input] write error:', e.message);
+        }
+      }
     } else {
-      execFile(cmd, ['-Command', cmdStr], () => {});
+      execFile(cmd, ['-Command', cmdStr], (err) => {
+        if (err) console.error('[input] powershell error:', err.message);
+      });
     }
   }
 
-  return sendKey;
+  function close() {
+    if (proc) {
+      proc.stdin.end();
+      proc.kill();
+      proc = null;
+    }
+  }
+
+  return { sendKey, close };
 }
 
 module.exports = { createInputHandler };
