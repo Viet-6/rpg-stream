@@ -39,7 +39,7 @@ function broadcastCodecSwitch(codec) {
 }
 
 function reevaluateCodec() {
-  if (!broadcasterRef || clients.size === 0) return;
+  if (!broadcasterRef || clients.size === 0) return false;
   const cfgCodec = broadcasterRef.config.video.codec || 'auto';
   let activeCodec;
   if (cfgCodec !== 'auto') {
@@ -55,7 +55,9 @@ function reevaluateCodec() {
     console.log(`[signaling] Codec change: ${broadcasterRef.codec} → ${activeCodec}`);
     broadcasterRef.updateCodec(activeCodec);
     broadcastCodecSwitch(activeCodec);
+    return true;
   }
+  return false;
 }
 
 function setupSignaling(wss, inputHandler, broadcaster) {
@@ -88,13 +90,15 @@ function setupSignaling(wss, inputHandler, broadcaster) {
         if (!broadcaster.isRunning()) {
           broadcaster.start('mjpeg');
         }
-        reevaluateCodec();
+        const changed = reevaluateCodec();
 
-        sendJSON(ws, { type: 'codec', codec: broadcaster.codec });
-        if (broadcaster.codec === 'h264' && broadcaster._sps && broadcaster._pps) {
-          const spsArr = Array.from(new Uint8Array(broadcaster._sps));
-          const ppsArr = Array.from(new Uint8Array(broadcaster._pps));
-          sendJSON(ws, { type: 'codecConfig', sps: spsArr, pps: ppsArr });
+        if (!changed) {
+          sendJSON(ws, { type: 'codec', codec: broadcaster.codec });
+          if (broadcaster.codec === 'h264' && broadcaster._sps && broadcaster._pps) {
+            const spsArr = Array.from(new Uint8Array(broadcaster._sps));
+            const ppsArr = Array.from(new Uint8Array(broadcaster._pps));
+            sendJSON(ws, { type: 'codecConfig', sps: spsArr, pps: ppsArr });
+          }
         }
       }
     });

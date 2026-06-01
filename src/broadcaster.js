@@ -202,9 +202,10 @@ class Broadcaster extends EventEmitter {
     const { cmd, args } = this.buildFFmpegArgs(this.codec, capture);
     console.log(`[broadcaster] Starting (codec=${this.codec}): ${cmd} ${args.join(' ')}`);
 
-    this.process = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const proc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.process = proc;
 
-    this.process.stderr.on('data', (d) => {
+    proc.stderr.on('data', (d) => {
       const lines = d.toString('utf8').trimEnd();
       if (lines) {
         for (const line of lines.split('\n')) {
@@ -214,7 +215,7 @@ class Broadcaster extends EventEmitter {
     });
 
     const isH264 = this.codec === 'h264';
-    this.process.stdout.on('data', (chunk) => {
+    proc.stdout.on('data', (chunk) => {
       if (isH264) {
         this.h264Buf = Buffer.concat([this.h264Buf, chunk]);
         this._parseH264();
@@ -224,13 +225,15 @@ class Broadcaster extends EventEmitter {
       }
     });
 
-    this.process.on('error', (err) => {
+    proc.on('error', (err) => {
+      if (this.process !== proc) return;
       console.error('[broadcaster] FFmpeg spawn error:', err.message);
       this.process = null;
       this._scheduleRestart();
     });
 
-    this.process.on('exit', (code) => {
+    proc.on('exit', (code) => {
+      if (this.process !== proc) return;
       console.log(`[broadcaster] FFmpeg exited (code ${code})`);
       this.process = null;
       if (!this._intentionalStop && this.clientCount > 0) {
@@ -305,7 +308,7 @@ class Broadcaster extends EventEmitter {
       if (nalHeaderIdx >= buf.length) return -1;
 
       if ((buf[nalHeaderIdx] & 0x1F) === targetType) return scPos;
-      pos = scPos + 1;
+      pos = scPos + scLen;
     }
     return -1;
   }
@@ -353,7 +356,7 @@ class Broadcaster extends EventEmitter {
     }
 
     const buf = this.h264Buf;
-    let searchStart = this._pendingStart >= 0 ? this._pendingStart + 1 : 0;
+    let searchStart = this._pendingStart >= 0 ? this._pendingStart + (buf[this._pendingStart + 2] === 0x01 ? 3 : 4) : 0;
 
     while (true) {
       const spsPos = this._findNalType(buf, 7, searchStart);
@@ -366,7 +369,8 @@ class Broadcaster extends EventEmitter {
       }
 
       this._pendingStart = spsPos;
-      searchStart = spsPos + 1;
+      const scLen = buf[spsPos + 2] === 0x01 ? 3 : 4;
+      searchStart = spsPos + scLen;
     }
 
     if (this._pendingStart >= 0) {
@@ -376,6 +380,7 @@ class Broadcaster extends EventEmitter {
   }
 
   _emitH264Frame(frameBuf) {
+    if (frameBuf.length < 10) return;
     if (!this._codecConfigSent) {
       this._extractSPSPPS(frameBuf);
       if (this._sps && this._pps) {
@@ -445,15 +450,13 @@ class Broadcaster extends EventEmitter {
   stop() {
     this._cancelRestart();
     this._stopStats();
-    if (this.process) {
-      this.process.kill('SIGTERM');
-      setTimeout(() => {
-        if (this.process) {
-          this.process.kill('SIGKILL');
-          this.process = null;
-        }
-      }, 3000);
+    const proc = this.process;
+    if (proc) {
       this.process = null;
+      proc.kill('SIGTERM');
+      setTimeout(() => {
+        try { proc.kill('SIGKILL'); } catch {}
+      }, 3000);
     }
   }
 

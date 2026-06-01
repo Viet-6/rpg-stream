@@ -48,33 +48,22 @@ let h264Decoder = null;
 let h264Configured = false;
 let pendingH264Frames = [];
 
+function fallbackToMJPEG() {
+  h264Configured = false;
+  h264Decoder = null;
+  pendingH264Frames = [];
+  if (window.ws && window.ws.readyState === WebSocket.OPEN) {
+    window.ws.send(JSON.stringify({ type: 'capabilities', h264: false }));
+  }
+}
+
 function initH264Decoder(spsArr, ppsArr) {
   if (!supportsWebCodecs) return false;
 
   const sps = new Uint8Array(spsArr);
-  const pps = new Uint8Array(ppsArr);
   if (sps.length < 4) return false;
 
-  const profile = sps[1];
-  const compat = sps[2];
-  const level = sps[3];
-  const codecStr = `avc1.${profile.toString(16).padStart(2, '0')}${compat.toString(16).padStart(2, '0')}${level.toString(16).padStart(2, '0')}`.toUpperCase();
-
-  const avcc = new Uint8Array(7 + sps.length + 3 + pps.length);
-  let i = 0;
-  avcc[i++] = 1;
-  avcc[i++] = profile;
-  avcc[i++] = compat;
-  avcc[i++] = level;
-  avcc[i++] = 0xFF;
-  avcc[i++] = 0xE1;
-  avcc[i++] = (sps.length >> 8) & 0xFF;
-  avcc[i++] = sps.length & 0xFF;
-  avcc.set(sps, i); i += sps.length;
-  avcc[i++] = 1;
-  avcc[i++] = (pps.length >> 8) & 0xFF;
-  avcc[i++] = pps.length & 0xFF;
-  avcc.set(pps, i);
+  const codecStr = `avc1.${sps[1].toString(16).padStart(2, '0')}${sps[2].toString(16).padStart(2, '0')}${sps[3].toString(16).padStart(2, '0')}`;
 
   try {
     if (h264Decoder) {
@@ -100,13 +89,18 @@ function initH264Decoder(spsArr, ppsArr) {
       },
       error: (e) => {
         console.error('[H264] Decoder error:', e.message);
+        if (h264Decoder) {
+          try { h264Decoder.close(); } catch {}
+          h264Decoder = null;
+        }
         h264Configured = false;
+        pendingH264Frames = [];
+        fallbackToMJPEG();
       },
     });
 
     const config = {
       codec: codecStr,
-      description: avcc.buffer,
       codedWidth: frameW || 800,
       codedHeight: frameH || 600,
     };
@@ -120,7 +114,7 @@ function initH264Decoder(spsArr, ppsArr) {
     supportCheck.then((supported) => {
       if (!supported.supported) {
         console.warn('[H264] Config not supported:', codecStr);
-        h264Configured = false;
+        fallbackToMJPEG();
         return;
       }
       h264Decoder.configure(config);
@@ -133,7 +127,7 @@ function initH264Decoder(spsArr, ppsArr) {
       }
     }).catch((e) => {
       console.error('[H264] Config check failed:', e.message);
-      h264Configured = false;
+      fallbackToMJPEG();
     });
 
     return true;
