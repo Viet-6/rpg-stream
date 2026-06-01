@@ -20,8 +20,13 @@
   overlay.appendChild(toggleBtn);
 
   const pressed = {};
+  const lastSend = {};
 
   function send(type, key) {
+    const now = Date.now();
+    const tag = type + ':' + key;
+    if (lastSend[tag] && now - lastSend[tag] < 50) return;
+    lastSend[tag] = now;
     const data = JSON.stringify({ type, key });
     if (window.ws && window.ws.readyState === WebSocket.OPEN) {
       window.ws.send(data);
@@ -45,8 +50,10 @@
       send('keyup', key);
     });
     btn.addEventListener('pointercancel', () => {
-      pressed[key] = false;
-      send('keyup', key);
+      if (pressed[key]) {
+        pressed[key] = false;
+        send('keyup', key);
+      }
     });
     return btn;
   }
@@ -122,6 +129,7 @@
   document.addEventListener('keydown', (e) => {
     const key = KB_MAP[e.code];
     if (!key) return;
+    if (e.repeat) return;
     if (heldKeys[e.code]) return;
     heldKeys[e.code] = true;
     send('keydown', key);
@@ -140,6 +148,12 @@
         heldKeys[code] = false;
         const key = KB_MAP[code];
         if (key) send('keyup', key);
+      }
+    }
+    for (const key of Object.keys(pressed)) {
+      if (pressed[key]) {
+        pressed[key] = false;
+        send('keyup', key);
       }
     }
   });
