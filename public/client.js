@@ -9,6 +9,15 @@ function setStatus(msg) {
   statusEl.textContent = msg;
 }
 
+const h264DiagEl = document.getElementById('h264diag');
+let h264DiagTimer = null;
+function setH264Diag(msg) {
+  h264DiagEl.textContent = msg;
+  h264DiagEl.style.opacity = msg ? '1' : '0';
+  clearTimeout(h264DiagTimer);
+  if (msg) h264DiagTimer = setTimeout(() => { h264DiagEl.style.opacity = '0'; }, 8000);
+}
+
 const wsUrl = `ws://${location.host}`;
 let ws = null;
 
@@ -44,6 +53,12 @@ const supportsWebCodecs = typeof VideoDecoder !== 'undefined' &&
   typeof EncodedVideoChunk !== 'undefined' &&
   typeof VideoFrame !== 'undefined';
 
+if (!supportsWebCodecs) {
+  const missing = ['VideoDecoder', 'EncodedVideoChunk', 'VideoFrame']
+    .filter(k => typeof window[k] === 'undefined');
+  setH264Diag('H264 ✗ missing: ' + missing.join(', '));
+}
+
 let h264Decoder = null;
 let h264Configured = false;
 let pendingH264Frames = [];
@@ -61,7 +76,7 @@ function initH264Decoder(spsArr, ppsArr) {
   if (!supportsWebCodecs) return false;
 
   const sps = new Uint8Array(spsArr);
-  if (sps.length < 4) return false;
+  if (sps.length < 4) { setH264Diag('H264 ✗ bad SPS'); return false; }
 
   const codecStr = `avc1.${sps[1].toString(16).padStart(2, '0')}${sps[2].toString(16).padStart(2, '0')}${sps[3].toString(16).padStart(2, '0')}`;
 
@@ -89,6 +104,7 @@ function initH264Decoder(spsArr, ppsArr) {
       },
       error: (e) => {
         console.error('[H264] Decoder error:', e.message);
+        setH264Diag('H264 ✗ decoder: ' + e.message);
         if (h264Decoder) {
           try { h264Decoder.close(); } catch {}
           h264Decoder = null;
@@ -108,17 +124,20 @@ function initH264Decoder(spsArr, ppsArr) {
     const supportCheck = VideoDecoder.isConfigSupported(config);
     if (typeof supportCheck !== 'object' || typeof supportCheck.then !== 'function') {
       console.warn('[H264] isConfigSupported did not return a promise — falling back');
+      setH264Diag('H264 ✗ isConfigSupported()');
       return false;
     }
 
     supportCheck.then((supported) => {
       if (!supported.supported) {
         console.warn('[H264] Config not supported:', codecStr);
+        setH264Diag('H264 ✗ ' + codecStr + ' not supported');
         fallbackToMJPEG();
         return;
       }
       h264Decoder.configure(config);
       h264Configured = true;
+      setH264Diag('');
 
       const pending = pendingH264Frames;
       pendingH264Frames = [];
@@ -127,12 +146,14 @@ function initH264Decoder(spsArr, ppsArr) {
       }
     }).catch((e) => {
       console.error('[H264] Config check failed:', e.message);
+      setH264Diag('H264 ✗ ' + e.message);
       fallbackToMJPEG();
     });
 
     return true;
   } catch (e) {
     console.error('[H264] Init error:', e.message);
+    setH264Diag('H264 ✗ init: ' + e.message);
     h264Configured = false;
     return false;
   }
